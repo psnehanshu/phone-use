@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Phone Use</string>
+    <string name="service_label">Phone Use (AI agent control)</string>
+    <string name="service_description">Lets an AI agent you connect see the screen and tap, swipe and type on this phone through a token-protected local server. Only enable this if you trust the agents you connect.</string>
+</resources>

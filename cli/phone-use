@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""phone-use: control an Android phone running the Phone Use app.
+
+Zero dependencies. Talks MCP-over-HTTP to the phone.
+
+  phone-use setup http://192.168.1.20:8765 TOKEN   save connection
+  phone-use screenshot [-o file.jpg]               save screen, print path
+  phone-use ui                                      list on-screen elements + coords
+  phone-use tap X Y | tap-text "Send" | long-press X Y | double-tap X Y
+  phone-use swipe X1 Y1 X2 Y2 [MS] | scroll down|up|left|right [AMOUNT]
+  phone-use type "hello" [--clear] [--submit]
+  phone-use key back|home|recents|enter|backspace|notifications|...
+  phone-use open APP | url URL | apps | info | wait MS
+  phone-use call TOOL '{"json":"args"}'             call any tool
+  phone-use tools                                   list tools
+  phone-use mcp                                     stdio MCP bridge (for stdio-only clients)
+
+Action commands accept --shot (or -o PATH) to also save a screenshot afterwards.
+Config: $PHONE_USE_URL / $PHONE_USE_TOKEN, or ~/.config/phone-use/config.json
+"""
+import base64, json, os, sys, tempfile, time, urllib.error, urllib.request
+
+CONFIG = os.path.join(os.path.expanduser("~"), ".config", "phone-use", "config.json")
+_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # phone is local: skip proxies
+
+
+def die(msg, code=1):
+    print(msg, file=sys.stderr)
+    sys.exit(code)
+
+
+def config():
+    url, token = os.environ.get("PHONE_USE_URL"), os.environ.get("PHONE_USE_TOKEN")
+    if not (url and token) and os.path.exists(CONFIG):
+        with open(CONFIG) as f:
+            c = json.load(f)
+        url, token = url or c.get("url"), token or c.get("token")
+    if not (url and token):
+        die("Not configured. Run: phone-use setup http://PHONE_IP:8765 TOKEN  (both shown in the app)")
+    url = url.rstrip("/")
+    return (url if url.endswith("/mcp") else url + "/mcp"), token
+
+
+def post(raw: bytes):
+    url, token = config()
+    req = urllib.request.Request(url, data=raw, method="POST", headers={
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "Authorization": "Bearer " + token,
+    })
+    try:
+        with _opener.open(req, timeout=60) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        die(f"phone returned HTTP {e.code}: {e.read().decode(errors='replace')}")
+    except (urllib.error.URLError, OSError) as e:
+        die(f"cannot reach phone at {url}: {e}. Is the app's server on and the phone on the same network?")
+
+
+def rpc(method, params=None):
+    msg = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
+    resp = json.loads(post(json.dumps(msg).encode()))
+    if "error" in resp:
+        die("error: " + resp["error"].get("message", str(resp["error"])))
+    return resp["result"]
+
+
+def shot_path(path=None):
+    if path:
+        return path
+    d = os.path.join(tempfile.gettempdir(), "phone-use")
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, time.strftime("screen-%H%M%S.jpg"))
+
+
+def call(tool, args, shot=None):
+    """Call a tool, print text, save any image. shot: None=no screenshot, ''=auto path, else path."""
+    if tool not in ("screenshot", "get_ui", "list_apps", "device_info"):
+        args.setdefault("screenshot", shot is not None)
+    res = rpc("tools/call", {"name": tool, "arguments": args})
+    for c in res.get("content", []):
+        if c.get("type") == "text":
+            print(c["text"])
+        elif c.get("type") == "image":
+            p = shot_path(shot or None)
+            with open(p, "wb") as f:
+                f.write(base64.b64decode(c["data"]))
+            print("screenshot saved: " + p)
+    if res.get("isError"):
+        sys.exit(1)
+
+
+def bridge():
+    """stdio <-> HTTP: one JSON-RPC message per line."""
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        body = post(line.encode())
+        if body.strip():
+            sys.stdout.write(body.decode().strip() + "\n")
+            sys.stdout.flush()
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return
+    # pull out --shot [PATH], --clear, --submit
+    shot, flags, rest, i = None, set(), [], 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--shot":
+            shot = shot or ""
+        elif a in ("--clear", "--submit"):
+            flags.add(a[2:])
+        elif a == "-o" and i + 1 < len(argv):
+            shot = argv[i + 1]; i += 2; continue
+        else:
+            rest.append(a)
+        i += 1
+    cmd, a = rest[0], rest[1:]
+    f = float
+    try:
+        if cmd == "setup":
+            if len(a) != 2:
+                die("usage: phone-use setup http://PHONE_IP:8765 TOKEN")
+            os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+            with open(CONFIG, "w") as fh:
+                json.dump({"url": a[0], "token": a[1]}, fh)
+            os.chmod(CONFIG, 0o600)
+            print(rpc("tools/call", {"name": "device_info", "arguments": {}})["content"][0]["text"])
+            print("saved to " + CONFIG)
+        elif cmd in ("screenshot", "shot"):
+            res = rpc("tools/call", {"name": "screenshot", "arguments": {}})
+            p = shot_path(shot)
+            for c in res["content"]:
+                if c["type"] == "image":
+                    with open(p, "wb") as fh:
+                        fh.write(base64.b64decode(c["data"]))
+                else:
+                    print(c["text"])
+            print(p)
+        elif cmd == "ui": call("get_ui", {})
+        elif cmd == "info": call("device_info", {})
+        elif cmd == "apps": call("list_apps", {})
+        elif cmd == "tap": call("tap", {"x": f(a[0]), "y": f(a[1])}, shot)
+        elif cmd == "double-tap": call("double_tap", {"x": f(a[0]), "y": f(a[1])}, shot)
+        elif cmd == "long-press":
+            args = {"x": f(a[0]), "y": f(a[1])}
+            if len(a) > 2: args["duration_ms"] = int(a[2])
+            call("long_press", args, shot)
+        elif cmd == "tap-text":
+            args = {"text": a[0]}
+            if len(a) > 1: args["index"] = int(a[1])
+            call("tap_text", args, shot)
+        elif cmd == "swipe":
+            args = {"x1": f(a[0]), "y1": f(a[1]), "x2": f(a[2]), "y2": f(a[3])}
+            if len(a) > 4: args["duration_ms"] = int(a[4])
+            call("swipe", args, shot)
+        elif cmd == "scroll":
+            args = {"direction": a[0]}
+            if len(a) > 1: args["amount"] = f(a[1])
+            call("scroll", args, shot)
+        elif cmd == "type":
+            call("type_text", {"text": " ".join(a), "clear": "clear" in flags, "submit": "submit" in flags}, shot)
+        elif cmd == "key": call("press_key", {"key": a[0]}, shot)
+        elif cmd == "open": call("open_app", {"app": " ".join(a)}, shot)
+        elif cmd == "url": call("open_url", {"url": a[0]}, shot)
+        elif cmd == "wait": call("wait", {"ms": int(a[0]) if a else 1000}, shot)
+        elif cmd == "call": call(a[0], json.loads(a[1]) if len(a) > 1 else {}, shot)
+        elif cmd == "tools":
+            for t in rpc("tools/list")["tools"]:
+                print(f"{t['name']:12} {t['description']}")
+        elif cmd == "mcp": bridge()
+        else: die(f"unknown command '{cmd}'. See phone-use --help")
+    except (IndexError, ValueError):
+        die(f"bad arguments for '{cmd}'. See phone-use --help")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
