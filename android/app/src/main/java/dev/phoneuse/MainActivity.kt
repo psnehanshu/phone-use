@@ -23,6 +23,16 @@ import java.net.NetworkInterface
 class MainActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var root: LinearLayout
+    private var relayStatusView: TextView? = null
+    private val ticker = object : Runnable {
+        override fun run() {
+            relayStatusView?.let { v ->
+                val st = PhoneUseService.instance?.relayStatus ?: "off (accessibility service not running)"
+                setStatus(v, "Relay: $st", st == "connected")
+            }
+            root.postDelayed(this, 1000)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,6 +47,12 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         render()
+        root.post(ticker)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        root.removeCallbacks(ticker)
     }
 
     private fun render() {
@@ -90,23 +106,33 @@ class MainActivity : Activity() {
         button("Copy token") { copy(token) }
         button("New token (disconnects agents)") { prefs.newToken(); render() }
 
-        section("4. Public URL (optional)")
-        note("Using a Cloudflare tunnel or similar? Paste its https URL so the configs below use it.")
-        val pubField = EditText(this).apply {
-            setText(prefs.publicUrl); hint = "https://phone.example.com"
+        section("4. Remote access (optional)")
+        note("Reach this phone from anywhere through your free Cloudflare relay Worker — no tunnel app needed. Deploy it once (see README), then paste its URL.")
+        val relayField = EditText(this).apply {
+            setText(prefs.relayUrl); hint = "https://phone-use-relay.you.workers.dev"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         }
-        root.addView(pubField)
-        button("Save public URL") { prefs.publicUrl = pubField.text.toString(); render() }
+        root.addView(relayField)
+        button("Save relay URL & reconnect") {
+            val v = relayField.text.toString().trim()
+            if (v.isEmpty() || v.startsWith("https://") || v.startsWith("http://")) {
+                prefs.relayUrl = v; PhoneUseService.instance?.restartServer(); render()
+            } else toast("Must start with https://")
+        }
+        relayStatusView = null
+        prefs.relayPublicUrl?.let { pub ->
+            relayStatusView = status("Relay: …", false)
+            mono("$pub/mcp")
+        }
 
         section("5. Connect an agent")
-        val url = prefs.publicUrl.ifEmpty { "http://$host:$port" }
+        val url = prefs.relayPublicUrl ?: "http://$host:$port"
         val claude = "claude mcp add --transport http phone $url/mcp --header \"Authorization: Bearer $token\""
         val cli = "phone-use setup $url $token"
         val connector = "$url/mcp?token=$token"
         note("Claude Code:"); mono(claude); button("Copy Claude Code command") { copy(claude) }
         note("CLI (pi, Codex, scripts):"); mono(cli); button("Copy CLI setup") { copy(cli) }
-        note("claude.ai / Claude app custom connector (token in URL, needs a public https URL):")
+        note("claude.ai / Claude app custom connector (token in URL, needs remote access):")
         button("Copy connector URL") { copy(connector) }
         note("Live view in a browser: $url/#token=…"); button("Copy live view link") { copy("$url/#token=$token") }
 
@@ -129,10 +155,14 @@ class MainActivity : Activity() {
         text = s; typeface = Typeface.MONOSPACE; setTextIsSelectable(true); setPadding(0, dp(2), 0, dp(2))
     })
 
-    private fun status(s: String, good: Boolean) = root.addView(TextView(this).apply {
-        text = (if (good) "● " else "○ ") + s
-        setTextColor(if (good) 0xFF2E9E5B.toInt() else 0xFFD04545.toInt())
-    })
+    private fun status(s: String, good: Boolean): TextView = TextView(this).also {
+        setStatus(it, s, good); root.addView(it)
+    }
+
+    private fun setStatus(v: TextView, s: String, good: Boolean) {
+        v.text = (if (good) "● " else "○ ") + s
+        v.setTextColor(if (good) 0xFF2E9E5B.toInt() else 0xFFD04545.toInt())
+    }
 
     private fun button(s: String, onClick: (View) -> Unit) = root.addView(Button(this).apply {
         text = s; isAllCaps = false; setOnClickListener(onClick)

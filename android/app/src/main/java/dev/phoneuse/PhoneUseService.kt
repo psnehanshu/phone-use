@@ -26,10 +26,14 @@ class PhoneUseService : AccessibilityService() {
         private set
 
     private var server: HttpServer? = null
+    private var relayServer: HttpServer? = null
+    private var relay: RelayListener? = null
     @Volatile var serverError: String? = null
         private set
 
     val serverRunning: Boolean get() = server?.running == true
+    /** null when the relay is off. */
+    val relayStatus: String? get() = relay?.status
 
     override fun onServiceConnected() {
         prefs = Prefs(this)
@@ -42,18 +46,25 @@ class PhoneUseService : AccessibilityService() {
         stopServer()
         serverError = null
         if (!prefs.enabled) return
+        val router = Router(this)
         try {
-            server = HttpServer(prefs.port, Router(this)).also { it.start() }
+            server = HttpServer(TcpListener(prefs.port), router).also { it.start() }
             Log.i(TAG, "listening on ${prefs.port}")
         } catch (e: Exception) {
             serverError = e.message ?: e.toString()
             Log.e(TAG, "server failed", e)
         }
+        if (prefs.relayUrl.isNotEmpty()) {
+            val l = RelayListener(prefs.relayUrl, prefs.relaySecret)
+            relay = l
+            relayServer = HttpServer(l, router).also { it.start() }
+        }
     }
 
     private fun stopServer() {
-        server?.stop()
-        server = null
+        server?.stop(); server = null
+        relayServer?.stop(); relayServer = null
+        relay = null
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}

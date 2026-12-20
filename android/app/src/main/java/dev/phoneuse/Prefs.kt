@@ -1,6 +1,7 @@
 package dev.phoneuse
 
 import android.content.Context
+import java.security.MessageDigest
 import java.security.SecureRandom
 
 class Prefs(ctx: Context) {
@@ -28,18 +29,32 @@ class Prefs(ctx: Context) {
         get() = p.getInt("settle_ms", 700)
         set(v) = p.edit().putInt("settle_ms", v).apply()
 
-    /** Optional public base URL, e.g. a Cloudflare tunnel: https://phone.example.com */
-    var publicUrl: String
-        get() = p.getString("public_url", "") ?: ""
-        set(v) = p.edit().putString("public_url", v.trim().trimEnd('/').removeSuffix("/mcp")).apply()
+    /** Base URL of your relay Worker, e.g. https://phone-use-relay.you.workers.dev ("" = off). */
+    var relayUrl: String
+        get() = p.getString("relay_url", "") ?: ""
+        set(v) = p.edit().putString("relay_url", v.trim().trimEnd('/')).apply()
+
+    /** Proves to the relay that this phone owns its channel. Never leaves the phone except to the relay. */
+    val relaySecret: String
+        get() = p.getString("relay_secret", null) ?: randomHex(32).also { p.edit().putString("relay_secret", it).commit() }
+
+    /** Public channel id = first 16 bytes of sha256(secret); the relay checks the same. */
+    val relayId: String
+        get() = MessageDigest.getInstance("SHA-256").digest(relaySecret.toByteArray())
+            .take(16).joinToString("") { "%02x".format(it) }
+
+    /** Public base URL agents use when the relay is on, else null. */
+    val relayPublicUrl: String?
+        get() = relayUrl.takeIf { it.isNotEmpty() }?.let { "$it/p/$relayId" }
 
     val token: String
         get() = p.getString("token", null) ?: newToken()
 
     fun newToken(): String {
-        val bytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        val t = bytes.joinToString("") { "%02x".format(it) }
+        val t = randomHex(16)
         p.edit().putString("token", t).commit()
         return t
     }
+
+    private fun randomHex(n: Int) = ByteArray(n).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
 }

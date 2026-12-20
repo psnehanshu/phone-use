@@ -65,9 +65,9 @@ const h=new URLSearchParams(location.hash.slice(1));
 let t=h.get('token')||localStorage.getItem('t')||prompt('Phone Use token (shown in the app)');
 localStorage.setItem('t',t);
 const s=document.getElementById('s'),msg=document.getElementById('msg');
-s.src='/stream?token='+encodeURIComponent(t);
+s.src='stream?token='+encodeURIComponent(t);
 async function call(name,args){
-  const r=await fetch('/mcp',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+t},
+  const r=await fetch('mcp',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+t},
     body:JSON.stringify({jsonrpc:'2.0',id:Date.now(),method:'tools/call',params:{name,arguments:Object.assign({screenshot:false},args)}})});
   const j=await r.json();msg.textContent=j.result?j.result.content[0].text:(j.error||{}).message||r.status;
 }

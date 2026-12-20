@@ -6,9 +6,6 @@ import java.io.DataInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.net.InetSocketAddress
-import java.net.ServerSocket
-import java.net.Socket
 import java.net.URLDecoder
 import java.util.Collections
 import java.util.concurrent.Executors
@@ -36,23 +33,18 @@ class Response(
     }
 }
 
-/** Tiny dependency-free HTTP/1.1 server (one request per connection). */
-class HttpServer(private val port: Int, private val handler: (Request) -> Response) {
-    private var socket: ServerSocket? = null
+/** Tiny dependency-free HTTP/1.1 server (one request per connection) over any [Listener]. */
+class HttpServer(private val listener: Listener, private val handler: (Request) -> Response) {
     private val pool = Executors.newCachedThreadPool()
-    private val clients = Collections.synchronizedSet(HashSet<Socket>())
+    private val clients = Collections.synchronizedSet(HashSet<Conn>())
     @Volatile var running = false
         private set
 
     fun start() {
-        val s = ServerSocket()
-        s.reuseAddress = true
-        s.bind(InetSocketAddress(port))
-        socket = s
         running = true
         thread(name = "phone-use-http", isDaemon = true) {
             while (running) {
-                val c = try { s.accept() } catch (e: IOException) { break }
+                val c = try { listener.accept() } catch (e: IOException) { break }
                 clients.add(c)
                 pool.execute {
                     try { serve(c) } catch (_: Throwable) {
@@ -68,14 +60,14 @@ class HttpServer(private val port: Int, private val handler: (Request) -> Respon
 
     fun stop() {
         running = false
-        try { socket?.close() } catch (_: IOException) {}
-        synchronized(clients) { clients.forEach { try { it.close() } catch (_: IOException) {} } }
+        try { listener.close() } catch (_: IOException) {}
+        synchronized(clients) { clients.toList() }.forEach { try { it.close() } catch (_: IOException) {} }
         pool.shutdownNow()
     }
 
-    private fun serve(c: Socket) {
-        c.soTimeout = 30_000
-        val input = BufferedInputStream(c.getInputStream())
+    private fun serve(c: Conn) {
+        c.setReadTimeout(30_000)
+        val input = BufferedInputStream(c.input)
         val requestLine = readLine(input) ?: return
         val parts = requestLine.split(" ")
         if (parts.size < 2) return
@@ -87,7 +79,7 @@ class HttpServer(private val port: Int, private val handler: (Request) -> Respon
             if (i > 0) headers[line.substring(0, i).trim().lowercase()] = line.substring(i + 1).trim()
         }
         val len = headers["content-length"]?.toIntOrNull() ?: 0
-        if (len < 0 || len > 16 * 1024 * 1024) return write(c.getOutputStream(), Response.text(413, "too large"))
+        if (len < 0 || len > 16 * 1024 * 1024) return write(c.output, Response.text(413, "too large"))
         val body = ByteArray(len)
         DataInputStream(input).readFully(body)
 
@@ -106,8 +98,8 @@ class HttpServer(private val port: Int, private val handler: (Request) -> Respon
         }
         val req = Request(parts[0].uppercase(), path, query, headers, body)
         val resp = try { handler(req) } catch (e: Throwable) { Response.text(500, e.toString()) }
-        c.soTimeout = 0
-        write(c.getOutputStream(), resp)
+        c.setReadTimeout(0)
+        write(c.output, resp)
     }
 
     private fun write(out: OutputStream, r: Response) {
