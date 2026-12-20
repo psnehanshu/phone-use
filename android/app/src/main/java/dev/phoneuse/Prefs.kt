@@ -28,6 +28,11 @@ class Prefs(ctx: Context) {
         get() = p.getInt("settle_ms", 700)
         set(v) = p.edit().putInt("settle_ms", v).apply()
 
+    /** Optional public base URL, e.g. a Cloudflare tunnel: https://phone.example.com */
+    var publicUrl: String
+        get() = p.getString("public_url", "") ?: ""
+        set(v) = p.edit().putString("public_url", v.trim().trimEnd('/').removeSuffix("/mcp")).apply()
+
     val token: String
         get() = p.getString("token", null) ?: newToken()
 

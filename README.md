@@ -64,7 +64,31 @@ The same skill works for any agent that has a shell (Claude Code skills, Codex, 
   "env": { "PHONE_USE_URL": "http://PHONE_IP:8765", "PHONE_USE_TOKEN": "TOKEN" } } } }
 ```
 
-**claude.ai (web/mobile) custom connector** needs a public HTTPS URL — e.g. `tailscale funnel 8765` or `cloudflared tunnel --url http://PHONE_IP:8765`. Only do this if you understand you're exposing phone control to the internet (the token still applies).
+## Use it from anywhere (Cloudflare Tunnel)
+
+A tunnel gives the phone a public `https://` URL, so cloud agents, claude.ai and the Claude mobile app can reach it from any network.
+
+**Quick (no account, URL changes each time)** — run on the phone in [Termux](https://f-droid.org/packages/com.termux/):
+```sh
+pkg install cloudflared
+termux-wake-lock                                 # keep it alive in the background
+cloudflared tunnel --url http://localhost:8765   # prints https://xxxx.trycloudflare.com
+```
+
+**Stable URL (free Cloudflare account + your domain)** — on the phone (Termux) or any always-on machine on the same network:
+```sh
+cloudflared tunnel login
+cloudflared tunnel create phone
+cloudflared tunnel route dns phone phone.example.com
+cloudflared tunnel run --url http://localhost:8765 phone   # or http://PHONE_IP:8765 from another machine
+```
+
+Then paste the https URL into the app's **Public URL** field. Every "Copy" button then uses it.
+
+- **Claude Code / Codex / opencode / Hermes:** same configs as above, with the https URL.
+- **claude.ai / Claude mobile app:** Settings → Connectors → *Add custom connector* → paste the app's **connector URL** (`https://…/mcp?token=TOKEN`). These clients can't send custom headers, so the token goes in the URL.
+
+⚠️ Anyone with the URL **and** the token controls your phone. The token is 128-bit random, but the connector URL contains it, so treat that URL like a password, and rotate the token in the app if it leaks.
 
 ## Tools
 

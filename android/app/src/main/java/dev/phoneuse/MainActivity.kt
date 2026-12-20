@@ -90,15 +90,27 @@ class MainActivity : Activity() {
         button("Copy token") { copy(token) }
         button("New token (disconnects agents)") { prefs.newToken(); render() }
 
-        section("4. Connect an agent")
-        val url = "http://$host:$port"
+        section("4. Public URL (optional)")
+        note("Using a Cloudflare tunnel or similar? Paste its https URL so the configs below use it.")
+        val pubField = EditText(this).apply {
+            setText(prefs.publicUrl); hint = "https://phone.example.com"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }
+        root.addView(pubField)
+        button("Save public URL") { prefs.publicUrl = pubField.text.toString(); render() }
+
+        section("5. Connect an agent")
+        val url = prefs.publicUrl.ifEmpty { "http://$host:$port" }
         val claude = "claude mcp add --transport http phone $url/mcp --header \"Authorization: Bearer $token\""
         val cli = "phone-use setup $url $token"
+        val connector = "$url/mcp?token=$token"
         note("Claude Code:"); mono(claude); button("Copy Claude Code command") { copy(claude) }
         note("CLI (pi, Codex, scripts):"); mono(cli); button("Copy CLI setup") { copy(cli) }
+        note("claude.ai / Claude app custom connector (token in URL, needs a public https URL):")
+        button("Copy connector URL") { copy(connector) }
         note("Live view in a browser: $url/#token=…"); button("Copy live view link") { copy("$url/#token=$token") }
 
-        note("\nAnyone on your network with the token can control this phone. Turn the server off when not in use.")
+        note("\nAnyone who can reach this server and has the token can control this phone. Turn the server off when not in use.")
     }
 
     // ---------------------------------------------------------------- ui helpers
