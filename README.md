@@ -28,7 +28,7 @@ Replace `PHONE_IP` and `TOKEN` with the values in the app.
 
 **Claude Code**
 ```sh
-claude mcp add --transport http phone http://PHONE_IP:8765/mcp --header "Authorization: Bearer TOKEN"
+claude mcp add --scope user --transport http phone http://PHONE_IP:8765/mcp --header "Authorization: Bearer TOKEN"
 ```
 
 **Codex** — `~/.codex/config.toml`

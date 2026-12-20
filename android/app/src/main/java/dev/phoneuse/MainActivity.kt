@@ -127,7 +127,7 @@ class MainActivity : Activity() {
 
         section("5. Connect an agent")
         val url = prefs.relayPublicUrl ?: "http://$host:$port"
-        val claude = "claude mcp add --transport http phone $url/mcp --header \"Authorization: Bearer $token\""
+        val claude = "claude mcp add --scope user --transport http phone $url/mcp --header \"Authorization: Bearer $token\""
         val cli = "phone-use setup $url $token"
         val connector = "$url/mcp?token=$token"
         note("Claude Code:"); mono(claude); button("Copy Claude Code command") { copy(claude) }
