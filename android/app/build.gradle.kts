@@ -14,11 +14,22 @@ android {
         versionCode = 3
         versionName = "0.3.0"
     }
+    // Stable release key from env (CI secrets), so updates install over each other.
+    // Without it, release builds fall back to the local debug key.
+    val keystore = System.getenv("SIGNING_KEYSTORE")
+    signingConfigs {
+        if (keystore != null) create("release") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("SIGNING_PASSWORD")
+            keyAlias = "phone-use"
+            keyPassword = System.getenv("SIGNING_PASSWORD")
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (keystore != null) "release" else "debug")
         }
     }
     compileOptions {

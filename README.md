@@ -14,6 +14,8 @@ The phone itself hosts an [MCP](https://modelcontextprotocol.io) server at `http
 ## Setup (2 minutes)
 
 1. Install the APK (`phone-use.apk` from Releases, or build: `cd android && ./gradlew assembleRelease`).
+   - Blocked by Play Protect? Install with `adb install phone-use.apk` instead.
+   - Building releases from your fork? Run `scripts/setup-signing.sh` once so every APK can update the previous one.
 2. Open **Phone Use** → *Open accessibility settings* → enable **Phone Use**.
    - Android 13+: if it's greyed out, open *App info* → ⋮ → **Allow restricted settings**, then retry.
 3. The app shows your URL and token, with copy buttons for each agent's config.

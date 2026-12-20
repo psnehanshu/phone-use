@@ -28,9 +28,19 @@ jobs:
         working-directory: android
         run: ./gradlew testDebugUnitTest --no-daemon
         env: { RELAY_TEST_URL: "http://127.0.0.1:8787" }
+      - name: Signing key
+        env: { KS: "${{ secrets.SIGNING_KEYSTORE_B64 }}" }
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "SIGNING_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No SIGNING_KEYSTORE_B64 secret: APK is debug-signed and won't update older installs. Run scripts/setup-signing.sh"
+          fi
       - name: Build
         working-directory: android
         run: ./gradlew assembleRelease --no-daemon
+        env: { SIGNING_PASSWORD: "${{ secrets.SIGNING_PASSWORD }}" }
       - run: cp android/app/build/outputs/apk/release/app-release.apk phone-use.apk
       - uses: actions/upload-artifact@v4
         with: { name: phone-use-apk, path: phone-use.apk }
